@@ -39,6 +39,11 @@ $pair = static function(array $rows, int $stamp): ?array {
     return $best;
 };
 
+// Aggregation 8 can place the entire increment after a telemetry outage in one bucket.
+// This is an input-quality check for a residential 1 Hz Wh source, not a power limit.
+$plausible = static fn(array $row): bool => isset($row['Max']) && is_numeric($row['Max'])
+    && $row['Max'] >= 0 && $row['Max'] <= 100;
+
 if (!isset($_IPS['SELF'])) return;
 $self = (int)$_IPS['SELF'];
 $parent = $config['parent'];
@@ -132,6 +137,13 @@ try {
     $elapsed=$time-$q;
     $month=strtotime(date('Y-m-01 00:00:00',$q));
     if (($c['month']??0)!==$month) $c=['month'=>$month,'cursor'=>$month,'peak'=>0,'count'=>0,'gaps'=>0];
+    if (!isset($c['suspect'])) {
+        $c['cursor']=$month;
+        $c['peak']=0;
+        $c['gaps']=0;
+        $c['suspect']=0;
+        unset($c['peakAt'],$c['scanAt']);
+    }
     $prev=$c['prev']??null;
     $put('Window',date('d.m. H:i',$q).'–'.date('H:i',$q+900).' · Stand '.date('H:i:s',$time));
     // Backfill at most one day per scan. Use completed quarter-hours only.
@@ -145,6 +157,14 @@ try {
                 !is_numeric($row['Avg']) || $row['Avg']<0) continue;
             $seen[$ts]=true;
             $kw=$row['Avg']/250;
+            if (!$plausible($row)) {
+                $c['suspect']++;
+                if ($kw>($c['outlier']??0)) {
+                    $c['outlier']=$kw;
+                    $c['outlierAt']=$ts;
+                }
+                continue;
+            }
             if ($kw>$c['peak']) {
                 $c['peak']=$kw;
                 $c['peakAt']=$ts;
@@ -152,11 +172,13 @@ try {
         }
         $c['gaps']+=intdiv($end-$c['cursor'],900)-count($seen);
         $c['cursor']=$end;
-        $c['scanAt']=$now+20;
+        $c['scanAt']=$now+8;
     }
     $put('Peak',(float)$c['peak']);
     $put('PeakTime',(isset($c['peakAt'])?date('d.m. H:i',$c['peakAt']):'–').' · bis '.date('d.m. H:i',$c['cursor']).
-        ($c['cursor']<$q?' · wird ergänzt':'').' · fehlende Intervalle '.$c['gaps']);
+        ($c['cursor']<$q?' · wird ergänzt':'').' · ohne Aggregat '.$c['gaps'].
+        ($c['suspect']?' · '.$c['suspect'].' auffällige Intervalle ausgenommen · höchster Rohwert '.
+            ($c['outlier']??0).' kW am '.date('d.m. H:i',$c['outlierAt']??$month).' · Monat unvollständig':''));
     if (($c['q']??null)!==$q || !isset($c['start']) || empty($c['exclusive'])) {
         $c['exclusive']=true;
         $c['q']=$q;

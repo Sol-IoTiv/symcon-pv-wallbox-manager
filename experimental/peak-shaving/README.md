@@ -26,6 +26,8 @@ Das Archiv wird ab Monatsbeginn tageweise mit Aggregationsstufe 8 gelesen. Die A
 
 Der Gerätevergleich dreht das SOFAR-Vorzeichen um und verwendet den nächsten Smart-Meter-Archiveintrag mit höchstens zwei Sekunden Abstand zum Symcon-Zeitstempel. Das ist keine Messung der Geräteuhr. Fehlt ein Wertepaar, bleibt die Differenz offen.
 
+Bei einer Datenlücke kann das Archiv den gesamten Zuwachs dem ersten Intervall nach der Lücke zuordnen. Deshalb prüft der Versuch bei sekündlicher Wh-Erfassung den größten einzelnen Zählersprung pro Intervall. Über 100 Wh oder bei fehlendem Maximum wird das Intervall aus der Schätzung genommen. Der größte auffällige Rohwert und die Anzahl solcher Intervalle erscheinen im Abdeckungstext. Diese Heuristik erkennt nicht alle Lücken. Ein unvollständiger Monat liefert keine gesicherte Abrechnungsspitze. Die Quelldaten bleiben unverändert.
+
 ## Lokaler Test
 
 `php experimental/peak-shaving/test.php` prüft Berechnungen und Ausfälle ohne Symcon oder Hardware.

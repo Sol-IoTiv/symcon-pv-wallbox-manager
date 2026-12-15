@@ -33,4 +33,7 @@ for ($i=1;$i<=100;$i++) {
 }
 $check($prev['sim']/250,8.0);
 $check(($prev['wh']-500)/250,13.2);
-echo "18 checks passed\n";
+$check($plausible(['Max'=>38274,'Avg'=>38512]),false);
+$check($plausible(['Max'=>9,'Avg'=>3540]),true);
+$check($plausible(['Avg'=>0]),false);
+echo "21 checks passed\n";
