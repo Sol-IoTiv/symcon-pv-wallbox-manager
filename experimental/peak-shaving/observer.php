@@ -157,20 +157,18 @@ try {
     $put('Peak',(float)$c['peak']);
     $put('PeakTime',(isset($c['peakAt'])?date('d.m. H:i',$c['peakAt']):'–').' · bis '.date('d.m. H:i',$c['cursor']).
         ($c['cursor']<$q?' · wird ergänzt':'').' · fehlende Intervalle '.$c['gaps']);
-    if (($c['q']??null)!==$q || !isset($c['start'])) {
+    if (($c['q']??null)!==$q || !isset($c['start']) || empty($c['exclusive'])) {
+        $c['exclusive']=true;
         $c['q']=$q;
         $c['start']=null;
-        $boundary=AC_GetLoggedValues($archive,$config['importWh'],$q-10,$q,0);
+        // Deltas timestamped exactly at the boundary belong to the NEW bucket.
+        $boundary=AC_GetLoggedValues($archive,$config['importWh'],$q-10,$q-1,0);
         foreach ($boundary as $row) {
-            if ($row['TimeStamp']<=$q && $row['TimeStamp']>=$q-10) {
+            if ($row['TimeStamp']<$q && $row['TimeStamp']>=$q-10) {
                 $c['start']=(int)$row['Value'];
-                $c['age']=$q-$row['TimeStamp'];
+                $c['age']=$q-1-$row['TimeStamp'];
                 break;
             }
-        }
-        if ($time===$q) {
-            $c['start']=$wh;
-            $c['age']=0;
         }
         // Unchanged counters may not have a new archive entry around midnight.
         if ($c['start']===null && $prev && $prev['time']<=$q && $prev['time']>=$q-10 && $prev['wh']===$wh) {
@@ -195,7 +193,7 @@ try {
         $put('EV',$ev===null ? 'Messung veraltet · keine Empfehlung' :
             sprintf('Ist %.0f W · rechnerisch bis %d W · ohne technische Limits',$ev,floor($b['evBudgetW'])));
         $put('Status',($b['leftWh']<0?'Ziel überschritten':($b['forecastKW']>$limit?'Überschreitung prognostiziert':'Im Budget')).
-            ($c['age']?' · Startwert '.$c['age'].' s vor Grenze':'').' · Schätzung nach Symcon-Zeit · Zählerzeit ungeprüft');
+            ($c['age']?' · Startwert '.($c['age']+1).' s vor Grenze':'').' · Schätzung nach Symcon-Zeit · Zählerzeit ungeprüft');
         if (!$prev || $prev['time']<$q) {
             if ($prev && $prev['time']>=$q-15) {
                 $endSim=$simulate($prev,$q,$c['start'],$c['age']<=2 ? $ev : null,$limit);
