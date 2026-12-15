@@ -45,6 +45,11 @@ Bei Eigenschaften mit Variablen-IDs bezeichnet `integer` den Typ der Objekt-ID. 
 | NetzleistungEinheit | string | `'W'` |
 | NetzlimitStartAktiv | boolean | `false` |
 | MaxGridLoadWatt | integer | `0` |
+| QuarterHourEnabled | boolean | `false` |
+| QuarterHourTargetW | integer | `10000` |
+| QuarterHourReserveW | integer | `200` |
+| QuarterHourImportWhID | integer | `0` |
+| QuarterHourGridWID | integer | `0` |
 | UseMarketPrices | boolean | `false` |
 | MarketPriceProvider | string | `'awattar_at'` |
 | MarketPriceAPI | string | `''` |
@@ -59,6 +64,8 @@ Bei Eigenschaften mit Variablen-IDs bezeichnet `integer` den Typ der Objekt-ID. 
 
 Die fachlichen Bedeutungen und Einschränkungen stehen in [CONFIGURATION.md](CONFIGURATION.md).
 
-NetzlimitStartAktiv und MaxGridLoadWatt sind ausgeblendete Legacy-Eigenschaften zur erstmaligen Initialisierung. Für die laufende Bedienung gelten ausschließlich die Instanzvariablen NetzlimitAktiv und MaxNetzbezugWatt.
+NetzlimitStartAktiv und MaxGridLoadWatt sind ausgeblendete Legacy-Eigenschaften zur erstmaligen Initialisierung. Für die laufende Bedienung des Momentanlimits gelten die Instanzvariablen NetzlimitAktiv und MaxNetzbezugWatt.
+
+Die optionale [Viertelstundenbegrenzung](../README.md#viertelstundenbegrenzung) wird in der Instanzkonfiguration bedient. QuarterHourImportWhID erwartet den fortlaufenden, als Zähler archivierten Bezug in Wh. QuarterHourGridWID erwartet Watt mit positivem Bezug und negativer Einspeisung. Hier sind auch numerische MQTT-Strings zulässig.
 
 CarMaxPhases ist eine ausgeblendete, nicht mehr ausgewertete Legacy-Eigenschaft. Fahrzeugphasen werden automatisch erkannt.

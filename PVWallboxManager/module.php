@@ -1,8 +1,10 @@
 <?php
 require_once __DIR__ . "/ChargingControl.php";
+require_once __DIR__ . "/QuarterHourLimit.php";
 class PVWallboxManager extends IPSModule
 {
     use ChargingControl;
+    use QuarterHourLimit;
     // =========================================================================
     // 1. KONSTANTEN
     // =========================================================================
@@ -35,6 +37,7 @@ class PVWallboxManager extends IPSModule
         $this->RegisterCustomProfiles();
         $this->registerAttributes([
             'EnergyMeasurementState'        => '{}',
+            'QuarterHourState'              => '{}',
             'VehiclePhaseObservation'       => '{}',
             'MarketPricesTimerInterval'      => 0,
             'MarketPricesActive'             => false,
@@ -122,6 +125,11 @@ class PVWallboxManager extends IPSModule
             'NetzleistungEinheit'    => ['type'=>'string',  'default'=>'W'],
             'NetzlimitStartAktiv'    => ['type'=>'boolean', 'default'=>false],
             'MaxGridLoadWatt'        => ['type'=>'integer', 'default'=>0],
+            'QuarterHourEnabled'     => ['type'=>'boolean', 'default'=>false],
+            'QuarterHourTargetW'     => ['type'=>'integer', 'default'=>10000],
+            'QuarterHourReserveW'    => ['type'=>'integer', 'default'=>200],
+            'QuarterHourImportWhID'  => ['type'=>'integer', 'default'=>0],
+            'QuarterHourGridWID'     => ['type'=>'integer', 'default'=>0],
 
             'UseMarketPrices'       => ['type'=>'boolean', 'default'=>false],
             'MarketPriceProvider'   => ['type'=>'string',  'default'=>'awattar_at'],
@@ -283,7 +291,7 @@ class PVWallboxManager extends IPSModule
             'items'   => [
                 [
                     'type'    => 'Label',
-                    'caption' => $name . ' – Version ' . $version
+                    'caption' => $name . ' – Version ' . $version . ' · Experimental · Viertelstundenbegrenzung'
                 ]
             ]
         ]);
@@ -1521,20 +1529,34 @@ class PVWallboxManager extends IPSModule
 
     private function applyMaxGridLoadLimit(int $ampere, int &$anzPhasen): int
     {
-        if (!$this->GetValue('NetzlimitAktiv') || (int)$this->GetValue('MaxNetzbezugWatt') <= 0) return $ampere;
-        $grid = $this->readGridPower();
-        if ($grid === null) {
-            $this->LogStateOnce('invalid_grid', 'error', 'Netzbegrenzung sperrt Ladung', $this->GetNoChargeReason());
-            return 0;
-        }
-        $this->ResetStateLog('invalid_grid');
+        $instant = $this->GetValue('NetzlimitAktiv') && (int)$this->GetValue('MaxNetzbezugWatt') > 0;
+        $quarter = $this->ReadPropertyBoolean('QuarterHourEnabled');
+        if (!$instant && !$quarter) return $ampere;
         $power = $this->chargerSnapshot !== null ? (float)$this->chargerSnapshot['nrg'][11] : (float)$this->GetValue('Leistung');
-        $budget = max(0,$power) + (int)$this->GetValue('MaxNetzbezugWatt') - $grid;
+        $budget = INF;
+        $reason = 'Netzlimit: kein freies Ladebudget';
+        if ($instant) {
+            $grid = $this->readGridPower();
+            if ($grid === null) {
+                $this->LogStateOnce('invalid_grid', 'error', 'Netzbegrenzung sperrt Ladung', $this->GetNoChargeReason());
+                return 0;
+            }
+            $this->ResetStateLog('invalid_grid');
+            $budget = max(0,$power) + (int)$this->GetValue('MaxNetzbezugWatt') - $grid;
+        }
+        if ($quarter) {
+            $available = $this->quarterHourBudget(max(0, $power));
+            if ($available === null) return 0;
+            if ($available <= $budget) {
+                $budget = $available;
+                $reason = 'Viertelstunde: Budget reicht nicht für den Mindestladestrom';
+            }
+        }
         $minimum = max(6,$this->ReadPropertyInteger('MinAmpere'));
         $anzPhasen = $anzPhasen === 3 ? 3 : 1;
         if ($budget < 230 * $minimum * $this->vehiclePhaseCount($anzPhasen) && $budget >= 230 * $minimum) $anzPhasen = 1;
         $limited = min($ampere, (int)floor(max(0,$budget) / (230 * $this->vehiclePhaseCount($anzPhasen))));
-        if ($limited < $minimum) { $this->SetNoChargeReason('Netzlimit: kein freies Ladebudget'); return 0; }
+        if ($limited < $minimum) { $this->SetNoChargeReason($reason); return 0; }
         return $limited;
     }
 
@@ -2066,6 +2088,7 @@ class PVWallboxManager extends IPSModule
                 $this->SetTimerInterval('PVWM_InitialCheck', $initialInterval * 1000);
             }
         } else {
+            if ($this->ReadPropertyBoolean('QuarterHourEnabled')) $mainInterval = self::QUARTER_POLL_S;
             $this->SetTimerInterval('PVWM_UpdateStatus', $mainInterval * 1000);
         }
     }
@@ -2379,6 +2402,11 @@ class PVWallboxManager extends IPSModule
         }
 
         $html .= "☀️ <b>Lademodus:</b> {$d['modusText']}<br>";
+        if ($this->ReadPropertyBoolean('QuarterHourEnabled')) {
+            $html .= '<b>Viertelstunde:</b> ' . $this->ReadPropertyInteger('QuarterHourTargetW') . ' W Ziel · '
+                . $this->ReadPropertyInteger('QuarterHourReserveW') . ' W Reserve<br>';
+            if ($this->quarterHourInfo !== '') $html .= htmlspecialchars($this->quarterHourInfo) . '<br>';
+        }
 
         $html .= '<div style="height:6px;"></div>';
 

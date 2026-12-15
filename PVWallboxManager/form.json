@@ -161,6 +161,29 @@
     },
     {
       "type": "ExpansionPanel",
+      "caption": "Viertelstundenbegrenzung · Experimental",
+      "items": [
+        {
+          "type": "CheckBox",
+          "name": "QuarterHourEnabled",
+          "caption": "Netzbezug je Viertelstunde begrenzen"
+        },
+        {
+          "type": "RowLayout",
+          "items": [
+            { "type": "NumberSpinner", "name": "QuarterHourTargetW", "caption": "Zielwert im Mittel", "suffix": "W", "minimum": 1, "maximum": 100000 },
+            { "type": "NumberSpinner", "name": "QuarterHourReserveW", "caption": "Sicherheitsreserve", "suffix": "W", "minimum": 0, "maximum": 99999 }
+          ]
+        },
+        { "type": "Label", "caption": "Bei 10.000 W Ziel und 200 W Reserve stehen je 15 Minuten 2.450 Wh für den gesamten Netzbezug zur Verfügung. Das Momentanlimit gilt zusätzlich." },
+        { "type": "SelectVariable", "name": "QuarterHourImportWhID", "caption": "Bezugszähler 1.8.0 in Wh · als Zähler archiviert", "validVariableTypes": [1, 2] },
+        { "type": "SelectVariable", "name": "QuarterHourGridWID", "caption": "Netzleistung 16.7.0 in W · Bezug positiv, Einspeisung negativ", "validVariableTypes": [1, 2, 3] },
+        { "type": "Label", "caption": "Beide Werte vom selben Hausanschluss verwenden. Bei fehlenden oder über 10 Sekunden alten Daten fordert das Modul einen Ladestopp an." },
+        { "type": "Label", "caption": "Feste Fenster ab Minute 00, 15, 30 und 45 nach Symcon-Zeit. Nur die Wallbox wird geregelt. Hauslast und Verzögerungen können zu Überschreitungen führen." }
+      ]
+    },
+    {
+      "type": "ExpansionPanel",
       "caption": "⚡ Phasenumschaltung",
       "items": [
         {

@@ -4,6 +4,22 @@ IP-Symcon-Modul zur Regelung eines go-eChargers über die lokale HTTP-API v2: PV
 
 **Beta-Version 1.4.11b.** Die Hardwareabnahme mit konkretem Modell, Firmware und Fahrzeug steht aus. 1.5.0 Stable folgt erst nach erfolgreicher Abnahme.
 
+## Viertelstundenbegrenzung
+
+Im Branch `experimental/peak-shaving` enthält Build 3 eine optionale Regelung für die go-e. Sie bleibt nach dem Update **aus**. Der [separate Beobachter](experimental/peak-shaving/README.md) kann unabhängig weiterlaufen.
+
+1. In der Instanz **Viertelstundenbegrenzung · Experimental** öffnen. Zwei Messwerte desselben Netzanschlusses wählen, die auch bei unverändertem Wert regelmäßig aktualisiert werden.
+   - **1.8.0** ist der fortlaufende Bezug in **Wh**, als Zähler im Archiv. Bei einer Quelle in kWh zuerst eine passende Wh-Variable einrichten.
+   - **16.7.0** ist die aktuelle Netzleistung in **W**. Bezug positiv, Einspeisung negativ. Numerische MQTT-Strings sind erlaubt.
+2. Ziel und Sicherheitsreserve in Watt einstellen. Die Reserve muss kleiner als das Ziel sein. Bei 10.000 W und 200 W Reserve plant das Modul mit 2.450 Wh pro festem 15-Minuten-Fenster.
+3. **Netzbezug je Viertelstunde begrenzen** einschalten und übernehmen. Bei angeschlossenem Fahrzeug prüft der Manager alle fünf Sekunden. Zum Abschalten das Häkchen entfernen und übernehmen.
+
+Der Manager nimmt den letzten Zählerstand vor Minute 00, 15, 30 oder 45 der Symcon-Uhr. So zählt bei einem Ladestart um 22:25 auch der Bezug seit 22:15. Bei bisher 333 Wh bleiben 2.117 Wh für fünf Minuten. Rechnerisch wären das 25.404 W mittlerer Gesamtbezug in der Restzeit. Davon zieht der Manager die übrige Netzlast ab. Er berücksichtigt dabei die bereits im Zähler enthaltene Autoladung genau einmal. Aktuelle Einspeisung hilft beim Laden, frühere Einspeisung erhöht das Wh-Budget nicht.
+
+Die Begrenzung senkt den Sollwert des gewählten Lademodus bei Bedarf. Das Momentanlimit, die Strom- und Phasengrenzen gelten zusätzlich. In den letzten fünf Sekunden gilt vorsorglich höchstens der Zielwert abzüglich Reserve als mittlerer Gesamtbezug. Unter dem Mindestladestrom oder bei erschöpftem Budget fordert das Modul eine Pause an. Bei einer Ladeentscheidung erscheinen Bezug und Restbudget im Status.
+
+Fehlende, ungültige oder mehr als zehn Sekunden alte Messwerte sowie ein fehlender Startwert verhindern die Freigabe. Ein erkannter Zählerrückgang sperrt das laufende Fenster. Nach dem Einschalten die Messwerte und die zeitliche Übereinstimmung mit dem Netzportal kontrollieren. Die Berechnung verwendet die Empfangszeit in Symcon. Andere Hauslasten, Mess- und Stellverzögerungen oder ein Ausfall der Steuerung können zu Überschreitungen führen. Das Modul steuert nur die Wallbox.
+
 ## Entwicklungsstand und Mitarbeit
 
 Der Freigabeweg ist `dev` → `beta-staging` → `main`:

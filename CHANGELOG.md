@@ -5,6 +5,10 @@ Alle Änderungen, Features & Fixes des Moduls werden hier dokumentiert.
 
 ## [Unreleased]
 
+### Experimental · 1.4.11b Build 3
+- Optionale Viertelstundenbegrenzung in allen Lademodi. Ziel und Sicherheitsreserve sind einstellbar. Bei der Installation bleibt die Funktion aus.
+- Der Manager berechnet das verfügbare Ladebudget aus dem archivierten Bezugszähler, der aktuellen Netzleistung und der gemessenen Ladeleistung. Er berücksichtigt weiterhin das Momentanlimit und zeigt das Restbudget im Status.
+
 ### 🔧 Konfiguration, 1.4.11b Build 2
 - Die vier bestehenden Schwellen und Zähler stehen unter „Phasenumschaltung“ im aufklappbaren Unterbereich „PV-Phasenwahl – erweitert“. Mindestabstand, Bestätigungsfrist und Fehlerreset stehen direkt im Hauptabschnitt.
 

@@ -562,11 +562,12 @@ $tests['numeric string energy source is rejected before float read'] = function 
 };
 foreach ([0=>'PV',1=>'PV share',2=>'manual',5=>'Hybrid'] as $mode=>$label) {
     $tests[$label.' obeys stop conditions'] = function () use ($mode) {
-        foreach (['grid','soc','disabled','offline'] as $condition) {
+        foreach (['grid','quarter','soc','disabled','offline'] as $condition) {
             $m=new SimulatedManager(); $m->SetValue('LademodusAuswahl',$mode);
             $m->status['car']=2; $m->status['frc']=2; $m->status['alw']=true; $m->status['nrg'][11]=1380;
             $m->properties['PVErzeugungID']=43; SetValue(43,9000.0);
             if ($condition==='grid') $m->grid(9000,1000);
+            if ($condition==='quarter') $m->properties['QuarterHourEnabled']=true; // Missing counter must block.
             if ($condition==='soc') { $m->properties['CarSOCID']=44; $m->properties['CarTargetSOCID']=45; SetValue(44,80); SetValue(45,80); }
             if ($condition==='disabled') $m->properties['ModulAktiv']=false;
             if ($condition==='offline') $m->offline=true;
@@ -1180,6 +1181,7 @@ $tests['phase reset logs request and outcome without debug logging'] = function 
         expect($result===($kind==='ok'),'Reset only when stopped and reachable');
     }
 };
+require __DIR__.'/quarter-hour.php';
 $failures=0;
 foreach ($tests as $name=>$test) {
     try { $test(); echo "PASS $name\n"; }

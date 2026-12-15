@@ -22,6 +22,7 @@ trait ChargingControl
             return false;
         }
         $this->controlDepth++;
+        $this->quarterHourInfo = '';
         $this->chargerSnapshot = null;
         $this->energySnapshot = null;
         $this->gridSampleTime = null;
