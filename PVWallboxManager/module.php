@@ -54,6 +54,7 @@ class PVWallboxManager extends IPSModule
             'ChargeEndObservedLast'          => 0,
             'ChargeEndConfirmed'             => false,
             'PhaseDecisionObservation'       => '{}',
+            'GoEPauseSince'                  => 0,
             'LastTimerStatus'                => -1,
             'NeutralModeUntil'               => 0,
             'LetztePhasenUmschaltung'        => 0,
@@ -727,6 +728,7 @@ class PVWallboxManager extends IPSModule
 
         $phasen = $this->determinePhases($data);
         $this->desiredPhaseMode = $data['psm'] === 2 ? 2 : 1;
+        $this->observeGoEPause($data);
         $vars = $this->extractChargerVariables($data);
         $this->syncChargerVariables($vars, $phasen);
         if ($data['car'] === 1) {
@@ -858,6 +860,12 @@ class PVWallboxManager extends IPSModule
         $frcTxt     = $this->GetProfileText('AccessStateV2');
 
         $noChargeReason = trim((string)$this->GetNoChargeReason());
+        $pause = $this->goEPauseText($this->chargerSnapshot);
+        if ($pause !== '') {
+            $statusTxt = 'Fahrzeug verbunden · Ladepause';
+            $frcTxt = $pause;
+            if (str_starts_with($noChargeReason, 'Ladefreigabe angefordert')) $noChargeReason = '';
+        }
 
         $carConnected  = stripos($statusTxt, 'kein fahrzeug') === false;
         $wallboxLocked = ((int)$this->GetValue('AccessStateV2') === 1);
@@ -1527,8 +1535,9 @@ class PVWallboxManager extends IPSModule
         $this->executeChargingPlan($anzPhasen === 3 ? 2 : 1, (int)$ampere, $enabled && $ampere > 0);
     }
 
-    private function applyMaxGridLoadLimit(int $ampere, int &$anzPhasen): int
+    private function applyMaxGridLoadLimit(int $ampere, int &$anzPhasen, bool &$canBridge = false): int
     {
+        $canBridge = false;
         $instant = $this->GetValue('NetzlimitAktiv') && (int)$this->GetValue('MaxNetzbezugWatt') > 0;
         $quarter = $this->ReadPropertyBoolean('QuarterHourEnabled');
         if (!$instant && !$quarter) return $ampere;
@@ -1545,6 +1554,7 @@ class PVWallboxManager extends IPSModule
             $budget = max(0,$power) + (int)$this->GetValue('MaxNetzbezugWatt') - $grid;
         }
         if ($quarter) {
+            $instantBudget = $budget;
             $available = $this->quarterHourBudget(max(0, $power));
             if ($available === null) return 0;
             if ($available <= $budget) {
@@ -1554,7 +1564,12 @@ class PVWallboxManager extends IPSModule
         }
         $minimum = max(6,$this->ReadPropertyInteger('MinAmpere'));
         $anzPhasen = $anzPhasen === 3 ? 3 : 1;
-        if ($budget < 230 * $minimum * $this->vehiclePhaseCount($anzPhasen) && $budget >= 230 * $minimum) $anzPhasen = 1;
+        $minimumW = 230 * $minimum * $this->vehiclePhaseCount($anzPhasen);
+        if ($budget < $minimumW && $budget >= 230 * $minimum) {
+            $canBridge = $quarter && $anzPhasen === 3 && $ampere >= $minimum
+                && $minimumW <= $instantBudget && $minimumW <= $this->quarterBridgeW;
+            $anzPhasen = 1;
+        }
         $limited = min($ampere, (int)floor(max(0,$budget) / (230 * $this->vehiclePhaseCount($anzPhasen))));
         if ($limited < $minimum) { $this->SetNoChargeReason($reason); return 0; }
         return $limited;
@@ -1841,6 +1856,8 @@ class PVWallboxManager extends IPSModule
             }
         }
         if ($problem !== null) {
+            $this->WriteAttributeInteger('GoEPauseSince', 0);
+            $this->resetPhaseDecisionObservation();
             $this->WriteAttributeString('VehiclePhaseObservation', '{}');
             $duration = isset($response['durationMs']) ? $response['durationMs'] . ' ms' : 'unbekannt';
             $this->LogTemplate('error', 'Wallboxstatus ungültig',

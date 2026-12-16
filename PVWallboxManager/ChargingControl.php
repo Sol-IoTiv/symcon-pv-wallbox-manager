@@ -206,6 +206,16 @@ trait ChargingControl
 
     private function phaseChangeIsStable(int $phaseMode, int $targetWatts, int $currentWatts): bool
     {
+        $quarter = $this->ReadPropertyBoolean('QuarterHourEnabled');
+        if ($quarter && $phaseMode === self::PHASE_MODE_3P) {
+            // Only a gain that survives the reset at :00/:15/:30/:45 counts.
+            $step = 230 * $this->vehiclePhaseCount(3);
+            $targetWatts = min($targetWatts, (int)floor($this->quarterSustainableW / $step) * $step);
+            if ($targetWatts < $step * max(6, $this->ReadPropertyInteger('MinAmpere'))) {
+                $this->resetPhaseDecisionObservation();
+                return false;
+            }
+        }
         if ($phaseMode === self::PHASE_MODE_3P && $targetWatts - $currentWatts < self::PHASE_UP_MIN_GAIN_W) {
             $this->resetPhaseDecisionObservation();
             return false;
@@ -215,6 +225,7 @@ trait ChargingControl
         $previous = json_decode($this->ReadAttributeString('PhaseDecisionObservation'), true) ?: [];
         $last = $previous['last'] ?? 0;
         $maxGap = max(30, 2 * $this->ReadPropertyInteger('RefreshInterval') + 5);
+        if ($quarter) $maxGap = 2 * self::QUARTER_POLL_S + 2;
         if (($previous['target'] ?? 0) !== $phaseMode || $sample < $last || $sample - $last > $maxGap) {
             $previous = ['target'=>$phaseMode, 'since'=>$sample, 'last'=>$sample, 'samples'=>1];
         } elseif ($sample <= $last) {
@@ -224,8 +235,10 @@ trait ChargingControl
             $previous['samples'] = min(2, $previous['samples'] + 1);
         }
         $this->WriteAttributeString('PhaseDecisionObservation', json_encode($previous));
-        return $previous['samples'] >= 2
-            && ($phaseMode === self::PHASE_MODE_1P || $sample - $previous['since'] >= self::PHASE_UP_STABILITY_S);
+        $down = $phaseMode === self::PHASE_MODE_1P;
+        $delay = $quarter ? ($down ? self::QUARTER_DOWN_S : self::QUARTER_UP_S)
+                          : ($down ? 0 : self::PHASE_UP_STABILITY_S);
+        return $previous['samples'] >= 2 && $sample - $previous['since'] >= $delay;
     }
 
     private function currentPhaseAmpere(int $currentPhases, int $plannedPhases, int $ampere): int
@@ -267,7 +280,8 @@ trait ChargingControl
         if ($state !== 'confirming') {
             $phases = $this->phaseModeToPhaseCount($phaseMode);
             $ampere = $this->clampAmpere($ampere);
-            $ampere = $this->applyMaxGridLoadLimit($ampere, $phases);
+            $canBridge = false;
+            $ampere = $this->applyMaxGridLoadLimit($ampere, $phases, $canBridge);
             if ($ampere < $minimum) {
                 $this->resetPhaseDecisionObservation();
                 if ($this->GetNoChargeReason() === '') $this->SetNoChargeReason('Kein zulässiger Ladestrom');
@@ -320,10 +334,20 @@ trait ChargingControl
             $knownPhase = in_array($data['psm'], [1,2], true);
             $stabilize = $knownPhase && $this->ReadAttributeBoolean('SessionPowerObserved');
             $actualPhases = $this->phaseModeToPhaseCount($data['psm']);
-            $actualAmpere = $knownPhase && ($cooldown || $stabilize) ? $this->currentPhaseAmpere($actualPhases, $phases, $ampere) : 0;
+            $holdMinimum = $canBridge && $charging && $stabilize && $data['psm'] === self::PHASE_MODE_3P
+                && $data['amp'] >= $minimum && $data['frc'] === 2;
+            $actualAmpere = $holdMinimum ? $minimum : ($knownPhase && ($cooldown || $stabilize)
+                ? $this->currentPhaseAmpere($actualPhases, $phases, $ampere) : 0);
             $targetWatts = $ampere * $this->vehiclePhaseCount($phases) * 230;
             $currentWatts = $actualAmpere >= $minimum ? $actualAmpere * $this->vehiclePhaseCount($actualPhases) * 230 : 0;
-            $waitForStability = $stabilize && !$this->phaseChangeIsStable($phaseMode, $targetWatts, $currentWatts);
+            $paused = $this->ReadPropertyBoolean('QuarterHourEnabled') && $this->goEPauseText($data) !== '';
+            if ($paused) $this->resetPhaseDecisionObservation();
+            $waitForStability = $paused || ($stabilize && !$this->phaseChangeIsStable($phaseMode, $targetWatts, $currentWatts));
+            if ($holdMinimum && $waitForStability) {
+                $this->quarterHourInfo .= ' · kurze Lastspitze, ' . $minimum . ' A aus angespartem Budget';
+                return $this->startAtCurrentPhase($data, $minimum, false);
+            }
+            if ($holdMinimum) $actualAmpere = 0;
             if ($cooldown || $waitForStability) {
                 $this->SetNoChargeReason($cooldown ? 'Cooldown nach Phasenumschaltung aktiv' : 'Warte auf stabiles Ladebudget für Phasenwechsel');
                 $canRestart = ($resumePending || $stabilize) && ($data['frc'] === 2 || $this->chargerStopped($data));
@@ -346,6 +370,40 @@ trait ChargingControl
         }
         $this->resetPhaseDecisionObservation();
         return $this->startAtCurrentPhase($data, $ampere, $keepResumePending);
+    }
+
+    // modelStatus describes the actual go-e interlock. frc=2 is only a request.
+    private function goEPauseText(?array $data): string
+    {
+        if (!$data || $data['car'] === 1 || $data['alw'] || $data['err'] !== 0
+            || (float)$data['nrg'][11] > 30) return '';
+        $code = $data['modelStatus'] ?? null;
+        $reason = match ($code) {
+            22 => 'simuliertes Abstecken',
+            23 => 'Phasenwechsel',
+            24 => 'Mindestladepause',
+            29 => 'Wartezeit vor Wiederverbindung',
+            default => ''
+        };
+        if ($reason === '') return '';
+        $text = 'go-e · ' . $reason . ' (Status ' . $code . ')';
+        $since = $this->ReadAttributeInteger('GoEPauseSince');
+        if ($since > 0) $text .= ' · Pause seit ' . date('H:i:s', $since);
+        $ms = $data['mcpd'] ?? null;
+        if ($code === 24 && is_int($ms) && $ms > 0) {
+            $text .= ' · eingestellte Mindestdauer ' . (int)ceil($ms / 1000) . ' s';
+        }
+        return $text;
+    }
+
+    private function observeGoEPause(array $data): void
+    {
+        $since = $this->ReadAttributeInteger('GoEPauseSince');
+        if ($this->goEPauseText($data) === '') {
+            if ($since) $this->WriteAttributeInteger('GoEPauseSince', 0);
+        } elseif (!$since || $since > $this->now()) {
+            $this->WriteAttributeInteger('GoEPauseSince', $this->now());
+        }
     }
 
     private function startAtCurrentPhase(array $data, int $ampere, bool $keepResumePending): bool

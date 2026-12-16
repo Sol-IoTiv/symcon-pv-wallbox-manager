@@ -5,7 +5,11 @@ trait QuarterHourLimit
 {
     private const QUARTER_POLL_S = 5;
     private const QUARTER_MAX_AGE_S = 10;
+    private const QUARTER_DOWN_S = 60;
+    private const QUARTER_UP_S = 180;
     private $quarterHourInfo = '';
+    private $quarterSustainableW = 0.0;
+    private $quarterBridgeW = 0.0;
 
     private function quarterReading(int $id, string $label, int $now, bool $counter): array
     {
@@ -52,6 +56,7 @@ trait QuarterHourLimit
 
     private function quarterHourBudget(float $evWatts): ?float
     {
+        $this->quarterSustainableW = $this->quarterBridgeW = 0.0;
         try {
             $target = $this->ReadPropertyInteger('QuarterHourTargetW');
             $reserve = $this->ReadPropertyInteger('QuarterHourReserveW');
@@ -76,6 +81,15 @@ trait QuarterHourLimit
             // Grid includes the actual (not requested) EV draw. Export helps now,
             // but never subtracts energy from the cumulative import register.
             $budget = $remaining > 0 ? max(0.0, $allowed - ($grid - $evWatts)) : 0.0;
+            // A surplus near the end of one window does not justify changing
+            // phases for the next. Keep the existing reserve in both budgets.
+            $this->quarterSustainableW = $effective - ($grid - $evWatts);
+            $elapsed = max(0, $stamp - $start);
+            $savedWs = $elapsed * $effective - $used * 3600;
+            $horizon = self::QUARTER_DOWN_S + self::QUARTER_POLL_S + ($now - $stamp);
+            if ($savedWs > 0 && $budget > 0 && $end - $now >= $horizon) {
+                $this->quarterBridgeW = $this->quarterSustainableW + $savedWs / $horizon;
+            }
             $this->quarterHourInfo = sprintf('%s–%s · %.0f Wh bezogen · %.0f Wh übrig · bis %.0f W fürs Auto vor weiteren Grenzen',
                 date('H:i', $start), date('H:i', $end), $used, $remaining, floor($budget));
             return $budget;

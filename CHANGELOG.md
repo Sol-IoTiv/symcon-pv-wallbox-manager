@@ -5,6 +5,10 @@ Alle Änderungen, Features & Fixes des Moduls werden hier dokumentiert.
 
 ## [Unreleased]
 
+### Experimental · 1.4.11b Build 4
+- Bei aktiver Viertelstundenregelung kann bereits eingesparte Energie kurze Spitzen am Mindeststrom abdecken. Wechsel auf eine Phase nach 60 Sekunden, zurück nach 180 Sekunden mit mindestens 700 W dauerhaftem Vorteil.
+- Die Statusanzeige nennt bei go-e-Pausen den Grund, den beobachteten Beginn und bei einer Mindestladepause die konfigurierte Dauer. Schutzzeiten der Wallbox bleiben unverändert.
+
 ### Experimental · 1.4.11b Build 3
 - Optionale Viertelstundenbegrenzung in allen Lademodi. Ziel und Sicherheitsreserve sind einstellbar. Bei der Installation bleibt die Funktion aus.
 - Der Manager berechnet das verfügbare Ladebudget aus dem archivierten Bezugszähler, der aktuellen Netzleistung und der gemessenen Ladeleistung. Er berücksichtigt weiterhin das Momentanlimit und zeigt das Restbudget im Status.

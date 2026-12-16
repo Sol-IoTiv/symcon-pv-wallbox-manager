@@ -6,7 +6,7 @@ IP-Symcon-Modul zur Regelung eines go-eChargers über die lokale HTTP-API v2: PV
 
 ## Viertelstundenbegrenzung
 
-Im Branch `experimental/peak-shaving` enthält Build 3 eine optionale Regelung für die go-e. Sie bleibt nach dem Update **aus**. Der [separate Beobachter](experimental/peak-shaving/README.md) kann unabhängig weiterlaufen.
+Im Branch `experimental/peak-shaving` enthält Build 4 die optionale Viertelstundenregelung für die go-e. Bei neuen Instanzen ist sie **aus**. Beim Update bleibt die bisherige Einstellung erhalten. Der [separate Beobachter](experimental/peak-shaving/README.md) kann unabhängig weiterlaufen.
 
 1. In der Instanz **Viertelstundenbegrenzung · Experimental** öffnen. Zwei Messwerte desselben Netzanschlusses wählen, die auch bei unverändertem Wert regelmäßig aktualisiert werden.
    - **1.8.0** ist der fortlaufende Bezug in **Wh**, als Zähler im Archiv. Bei einer Quelle in kWh zuerst eine passende Wh-Variable einrichten.
@@ -17,6 +17,14 @@ Im Branch `experimental/peak-shaving` enthält Build 3 eine optionale Regelung f
 Der Manager nimmt den letzten Zählerstand vor Minute 00, 15, 30 oder 45 der Symcon-Uhr. So zählt bei einem Ladestart um 22:25 auch der Bezug seit 22:15. Bei bisher 333 Wh bleiben 2.117 Wh für fünf Minuten. Rechnerisch wären das 25.404 W mittlerer Gesamtbezug in der Restzeit. Davon zieht der Manager die übrige Netzlast ab. Er berücksichtigt dabei die bereits im Zähler enthaltene Autoladung genau einmal. Aktuelle Einspeisung hilft beim Laden, frühere Einspeisung erhöht das Wh-Budget nicht.
 
 Die Begrenzung senkt den Sollwert des gewählten Lademodus bei Bedarf. Das Momentanlimit, die Strom- und Phasengrenzen gelten zusätzlich. In den letzten fünf Sekunden gilt vorsorglich höchstens der Zielwert abzüglich Reserve als mittlerer Gesamtbezug. Unter dem Mindestladestrom oder bei erschöpftem Budget fordert das Modul eine Pause an. Bei einer Ladeentscheidung erscheinen Bezug und Restbudget im Status.
+
+### Phasenwechsel bei aktiver Viertelstundenbegrenzung
+
+Nach der ersten Leistungsaufnahme wartet der Manager bei knappem Budget 60 Sekunden mit frischen Messwerten, bevor er von mehreren Phasen auf eine wechselt. Bei einer kurzen Lastspitze kann er am Mindeststrom weiterladen. Dazu muss bereits eingesparte Energie aus dem laufenden Fenster die Mehrleistung für mindestens 60 Sekunden plus Abfrageintervall und Messalter decken. Das Momentanlimit und die Reserve bleiben erhalten. Reicht das Budget dafür nicht aus, pausiert die Ladung sofort. Eine neue Ladung startet nur mit regulärem Budget.
+
+Für den Rückwechsel müssen mindestens 180 Sekunden lang wenigstens 700 W mehr Ladeleistung möglich sein. Der Vorteil muss auch ohne angespartes Budget bei gleicher Hauslast bestehen. Solange die go-e eine interne Pause meldet, wird kein weiterer Wechsel geplant. Beim ersten Ladestart und bei deaktivierter Viertelstundenbegrenzung gilt die bisherige Phasenwahl.
+
+Die Statusanzeige unterscheidet bei entsprechendem [go-e-Status](https://github.com/goecharger/go-eCharger-API-v2/blob/main/API_KEYS_FIRMWARE/apikeys-en.md) zwischen simuliertem Abstecken (22), Phasenwechsel (23), Mindestladepause (24) und Wartezeit vor Wiederverbindung (29). Sie zeigt den ersten beobachteten Pausenzeitpunkt und bei Status 24 die eingestellte Mindestdauer, falls verfügbar. Weitere Wartezustände können folgen. Der Manager ändert diese Geräteeinstellungen nicht.
 
 Fehlende, ungültige oder mehr als zehn Sekunden alte Messwerte sowie ein fehlender Startwert verhindern die Freigabe. Ein erkannter Zählerrückgang sperrt das laufende Fenster. Nach dem Einschalten die Messwerte und die zeitliche Übereinstimmung mit dem Netzportal kontrollieren. Die Berechnung verwendet die Empfangszeit in Symcon. Andere Hauslasten, Mess- und Stellverzögerungen oder ein Ausfall der Steuerung können zu Überschreitungen führen. Das Modul steuert nur die Wallbox.
 

@@ -28,6 +28,133 @@ function quarterManager() {
     meterSample($m, 600, 333, 2000);
     return $m;
 }
+function quarterRunning($phases = 2) {
+    $m = quarterManager();
+    $m->SetValue('ManuellPhasen',2);
+    $m->status = array_replace($m->status,['car'=>2,'alw'=>true,'frc'=>2,'amp'=>7,'psm'=>$phases]);
+    $m->status['nrg'][4] = 6.5;
+    $m->status['nrg'][5] = $phases === 2 ? 6.5 : 0;
+    $m->status['nrg'][11] = $phases === 2 ? 2800 : 1400;
+    foreach ([125,130,135] as $t) {
+        meterSample($m,$t, (int)($t * 2.5), 6500 + $m->status['nrg'][11]);
+        $m->UpdateStatus();
+    }
+    $m->commands = [];
+    return $m;
+}
+$tests['quarter brief load step keeps two active phases at minimum using earned headroom'] = function () {
+    $m = quarterRunning();
+    meterSample($m,140,350,10250);
+    $m->grid(10250,22000);
+    $m->UpdateStatus();
+    expect($m->commands === [['amp',6]],'Reduce current without stopping');
+    expect(str_contains($m->GetValue('StatusInfo'),'angespartem Budget'),'Show temporary minimum');
+    $m->status['amp'] = 6;
+    $m->status['nrg'][11] = 2500;
+    meterSample($m,145,364,9250);
+    $m->grid(9250,22000);
+    $m->UpdateStatus();
+    expect($m->attributes['PhaseDecisionObservation']==='{}','Spike cleared');
+    expect(!in_array(['frc',1],$m->commands,true),'No interruption');
+};
+$tests['quarter headroom never overrides instant limit, reserve, selected phase, or window end'] = function () {
+    foreach (['instant','reserve','boundary','manual'] as $case) {
+        $m = quarterRunning();
+        meterSample($m,$case==='boundary'?890:140,$case==='boundary'?2443:($case==='reserve'?381:350),10250);
+        $m->grid(10250,$case==='instant'?10000:22000);
+        if ($case==='manual') $m->SetValue('ManuellPhasen',1);
+        $m->UpdateStatus();
+        expect($m->commands === [['frc',1]], 'No extra power on '.$case);
+    }
+};
+$tests['quarter sustained shortage requires a minute and fresh samples before switching down'] = function () {
+    $m = quarterRunning();
+    for ($s=0;$s<=60;$s+=5) {
+        meterSample($m,140+$s,340+(int)($s*2.85),10250);
+        $m->UpdateStatus();
+        if ($s<60) expect($m->attributes['PhaseTransitionState']==='idle' && !in_array(['frc',1],$m->commands,true),'Avoid premature switch');
+    }
+    expect($m->attributes['PhaseTransitionState']==='stopping' && end($m->commands)===['frc',1], 'Controlled stop at 60 s');
+    $m = quarterRunning();
+    foreach ([140,145,200,205] as $t) {
+        meterSample($m,$t,340+(int)(($t-140)*2.85),10250);
+        $m->UpdateStatus();
+    }
+    expect($m->attributes['PhaseTransitionState']==='idle','Missing observations do not count as stable');
+};
+$tests['quarter one phase avoids a return switch funded only by earlier pauses'] = function () {
+    $m = quarterRunning(1);
+    $m->status['amp']=16;
+    $m->status['nrg'][4]=15;
+    $m->status['nrg'][11]=3360;
+    for ($s=450;$s<=690;$s+=5) {
+        meterSample($m,$s,900+(int)(($s-450)*2.9),10420);
+        $m->UpdateStatus();
+    }
+    expect($m->attributes['PhaseTransitionState']==='idle' && !in_array(['frc',1],$m->commands,true),'Keep 1P when the next window cannot support 3P');
+};
+$tests['quarter sustained gain permits a return after three minutes'] = function () {
+    $m = quarterRunning(1);
+    for ($s=140;$s<=320;$s+=5) {
+        meterSample($m,$s,350+($s-140),3000);
+        $m->UpdateStatus();
+        if ($s<320) expect($m->attributes['PhaseTransitionState']==='idle','Observe continuous gain first');
+    }
+    expect($m->attributes['PhaseTransitionState']==='stopping','Return to multiple phases');
+};
+$tests['go-e pause codes distinguish requested and actual charging without a false charge end'] = function () {
+    $m = quarterRunning(1);
+    $m->status = array_replace($m->status,['car'=>4,'alw'=>false,'frc'=>2,'mcpd'=>120000,'nrg'=>array_fill(0,12,0)]);
+    foreach ([24=>'Mindestladepause',22=>'simuliertes Abstecken',23=>'Phasenwechsel',29=>'Wartezeit vor Wiederverbindung'] as $code=>$reason) {
+        $m->status['modelStatus']=$code;
+        meterSample($m, $m->clock-9000+5,350,6900);
+        $m->UpdateStatus();
+        $html=$m->GetValue('StatusInfo');
+        expect(str_contains($html,$reason) && str_contains($html,'Pause seit') && !str_contains($html,'Ladung beendet') && !str_contains($html,'warte auf Leistungsaufnahme'),'Reason '.$code);
+        expect($code!==24 || str_contains($html,'120 s'),'Report configured duration');
+        expect(!$m->attributes['ChargeEndConfirmed'] && $m->attributes['PhaseTransitionState']==='idle','No second switch during pause');
+    }
+    $m->status['modelStatus']=3;
+    $m->status['alw']=true;
+    $m->UpdateStatus();
+    expect($m->attributes['GoEPauseSince']===0 && !str_contains($m->GetValue('StatusInfo'),'Pause seit'),'Clear pause when released');
+};
+$tests['quarter cold start assumes three phases until the vehicle has been measured'] = function () {
+    $m = quarterManager();
+    $m->SetValue('ManuellPhasen',2);
+    $m->status = array_replace($m->status,['car'=>2,'alw'=>true,'frc'=>2,'amp'=>7,'psm'=>2]);
+    $m->status['nrg'][4]=$m->status['nrg'][5]=7;
+    $m->status['nrg'][11]=2870;
+    meterSample($m,0,0,9220);
+    $m->UpdateStatus();
+    expect($m->commands===[['frc',1]],'No headroom or confirmed phase count at startup');
+};
+$tests['quarter full load trace absorbs a short spike without a single stop or phase command'] = function () {
+    $m = quarterManager();
+    $m->SetValue('ManuellPhasen',2);
+    $m->status = array_replace($m->status,['car'=>2,'alw'=>true,'frc'=>2,'amp'=>7,'psm'=>2]);
+    $wh = 0.0;
+    $bridged = false;
+    for ($s=0;$s<900;$s+=5) {
+        $amp = $m->status['amp'];
+        $m->status['nrg'][4] = $m->status['nrg'][5] = $amp;
+        $ev = $m->status['nrg'][11] = $amp * 410;
+        // Start below the conservative 3P minimum until two phases are observed.
+        $house = $s < 15 ? 5200 : ($s>=140 && $s<155 ? 7450 : ($s<140 ? 6350 : 6500));
+        $grid = $ev + $house;
+        meterSample($m,$s,(int)floor($wh),$grid);
+        $m->grid($grid,22000);
+        $m->commands = [];
+        $m->UpdateStatus();
+        foreach ($m->commands as [$k,$v]) {
+            expect($k==='amp' && $v>=6 && $v<=16,"Unexpected $k=$v at $s s");
+            $m->status['amp']=$v;
+        }
+        if ($s===145) $bridged = $m->status['amp']===6;
+        $wh += $grid/720;
+    }
+    expect($bridged && $wh<=2450 && $wh>2300,'Keep reserve and use the window');
+};
 $tests['quarter off by default leaves timer and commands alone'] = function () {
     $m = new SimulatedManager();
     expect(!$m->properties['QuarterHourEnabled'], 'Must opt in');
