@@ -34,3 +34,20 @@ Preisoptimierte Ladeplanung und Zielzeitladung sind im aktuellen Entwicklungssta
 - [Mitarbeit und Pflege](https://github.com/Sol-IoTiv/symcon-pv-wallbox-manager/blob/dev/CONTRIBUTING.md): Ablauf von der Idee bis zur Veröffentlichung.
 
 Projekt von [Sol-IoTiv](https://github.com/Sol-IoTiv), [MIT-Lizenz](LICENSE.md).
+
+## ❤️ Unterstützung
+
+Wenn dir dieses Projekt hilft, kannst du [die Weiterentwicklung über PayPal unterstützen](https://paypal.me/pesensie).
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://paypal.me/pesensie"><img src="imgs/paypal_logo.png" alt="Mit PayPal spenden" width="360"></a>
+    </td>
+    <td align="center">
+      <a href="https://paypal.me/pesensie"><img src="imgs/paypal_qr.png" alt="QR-Code zu PayPal.Me für @pesensie" width="132"></a>
+    </td>
+  </tr>
+</table>
+
+> ☕ Vielen Dank für deine Unterstützung!
